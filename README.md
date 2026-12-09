@@ -11,6 +11,12 @@ No login and no password. It only reads data Chess.com already publishes for eve
 - **Game replay.** A custom board with an original geometric piece set. Pieces slide between squares, with a move list, scrub bar, check highlight, captured pieces and a flip button. On phones it opens as a full-screen sheet.
 - **Share images.** Four card designs (year summary, numbers, top opening, biggest rival) in 1080×1920, 1080×1350 and 1080×1080, rendered in the browser. The preview is the exact PNG you download, and opponent names can be hidden.
 - **Live loading.** Month tiles light up as each monthly archive actually arrives. There is no fake progress bar.
+- **Relaxed loader.** Colourful pieces drift across the screen while a knight hops an L-shaped loop. It covers the landing page only until the fonts and 3D board are ready, can be tapped to skip, and also appears while recap pages load. It's pure CSS, so it animates before JavaScript loads.
+- **Chess arcade on the landing page.** Tap a 3D piece and it hops and spins. Tap the board, or "Play a quick puzzle", to open:
+  - **Mate in one:** 15 classic checkmate patterns. Tap or drag to move. A wrong move shakes the board and slides back; a mate tips the king over with a confetti burst. Hint, Show me and Skip are available.
+  - **Knight quest:** hop a knight to the star around pawns, and try to match the shortest route.
+  - Solved puzzles, streak and quests are saved in the browser (`localStorage`).
+- **Little extras.** Chess-truth cards flip over to reveal a second joke or fact, and the story's final chapter opens with a celebration burst.
 
 ## Tech stack
 
@@ -65,7 +71,10 @@ src/
     api/profile/[username]/          Profile + years that have games
     api/collect/[username]/[year]/   Streams progress (NDJSON) while collecting a year
   components/
-    hero-scene.tsx, hero-fallback.tsx   3D landing scene and its static fallback
+    hero-scene.tsx, hero-fallback.tsx   3D landing scene (hopping pieces) and its static fallback
+    intro-loader.tsx, floating-pieces.tsx  Landing intro and the floating-pieces loader scene
+    arcade.tsx, play-board.tsx          Mate-in-one and knight-quest arcade, tap/drag board
+    piece-burst.tsx                     Confetti and tiny-piece celebration burst
     profile-view.tsx                    Player confirmation
     recap.tsx                           Loading timeline, ready screen, header
     story.tsx                           Story chapters
@@ -76,7 +85,8 @@ src/
   lib/
     chesscom/      API client, Zod schemas, game normalisation
     analytics/     Pure analytics (buildAnalytics) + tests
-    replay.ts      Piece tracking across moves + tests
+    replay.ts      Piece tracking across moves (applyMove) + tests
+    puzzles.ts     Mate-in-one positions, mate finder, knight-quest generator + tests
     pieces.ts      Geometry for the piece set (shared by SVG and canvas)
     types.ts       Shared types
 ```
@@ -105,6 +115,8 @@ npm test
 
 Covers result and ending interpretation for both colours, unknown result codes, missing ratings, malformed PGN, ply counting, opening names, score and streak maths, timezone year boundaries, sample-size rules, and replay piece tracking (castling, en passant, promotion, checked against chess.js).
 
+The puzzle tests check that every mate-in-one position is legal (the side not to move is never in check, and no king can be captured) and has at least one mating move. They also check that knight quests always have a shortest route of 3 to 5 hops.
+
 ## Deployment
 
 Built for Vercel. Import the repository, keep the defaults and optionally add `CHESSCOM_USER_AGENT`. The collect endpoint sets `maxDuration = 300`, because collecting a very active player's year can take a minute or more.
@@ -112,6 +124,18 @@ Built for Vercel. Import the repository, keep the defaults and optionally add `C
 ## Not built yet
 
 Stockfish engine analysis, tournaments and team matches, public share links, a timezone picker, an opening tree, end-to-end browser tests in the repo, ETag revalidation and Open Graph images.
+
+## Known issues
+
+A QA and security audit found these. They aren't fixed yet:
+
+- **No WebGL:** the landing page fails to load when WebGL is unavailable, instead of showing the SVG fallback.
+- **Very large accounts:** analytics are slow for very active players. A 20,000-game year freezes the browser for over a minute.
+- **Abuse protection:** `/api/collect` has no rate limit or de-duplication. Add a Vercel Firewall rate-limit rule before sharing the site widely.
+- **Closed tabs:** in-flight Chess.com requests keep running after the browser closes the stream, and `Retry-After` waits aren't capped.
+- **Missing pages and headers:** there are no themed 404 or error pages, and no security headers (CSP, `nosniff`, `frame-ancestors`) yet.
+- **Smaller items:** story arrow keys stop working after clicking a button, Back/Forward re-downloads the year, and a malformed opening link can drop a whole month of games.
+- **Dev tooling:** `vitest` 3.x has advisories in dev-only dependencies. Upgrade to `vitest` 4.1.12 or later.
 
 ## Data and trademarks
 

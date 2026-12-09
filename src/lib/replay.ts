@@ -46,28 +46,9 @@ export function buildReplay(pgn: string | undefined): ReplayData | null {
   const captured = [taken];
 
   for (const m of moves) {
-    let next = frame.map((p) => ({ ...p }));
-    const capSq = m.isEnPassant() ? m.to[0] + m.from[1] : m.captured ? m.to : null;
-    if (capSq) {
-      const victim = next.find((p) => p.square === capSq);
-      if (victim) taken = [...taken, { type: victim.type, color: victim.color }];
-      next = next.filter((p) => p.square !== capSq);
-    }
-    const mover = next.find((p) => p.square === m.from);
-    if (!mover) {
-      // Identity lost (should not happen with legal PGN). Resync from the engine's position.
-      next = framesFromFen(m.after);
-    } else {
-      mover.square = m.to;
-      if (m.promotion) mover.type = m.promotion as PieceType;
-      if (m.isKingsideCastle() || m.isQueensideCastle()) {
-        const rank = m.color === "w" ? "1" : "8";
-        const [rf, rt] = m.isKingsideCastle() ? ["h", "f"] : ["a", "d"];
-        const rook = next.find((p) => p.square === rf + rank);
-        if (rook) rook.square = rt + rank;
-      }
-    }
-    frame = next;
+    const step = applyMove(frame, m);
+    if (step.captured) taken = [...taken, step.captured];
+    frame = step.frame;
     frames.push(frame);
     captured.push(taken);
     const inCheck = /[+#]$/.test(m.san);
@@ -75,4 +56,27 @@ export function buildReplay(pgn: string | undefined): ReplayData | null {
     checks.push(king?.square ?? null);
   }
   return { moves, frames, checks, captured };
+}
+
+/** Apply one legal move to a tracked position, keeping every piece's identity (so it can animate). */
+export function applyMove(frame: TrackedPiece[], m: Move): { frame: TrackedPiece[]; captured?: { type: PieceType; color: "w" | "b" } } {
+  let next = frame.map((p) => ({ ...p }));
+  let captured: { type: PieceType; color: "w" | "b" } | undefined;
+  const capSq = m.isEnPassant() ? m.to[0] + m.from[1] : m.captured ? m.to : null;
+  if (capSq) {
+    const victim = next.find((p) => p.square === capSq);
+    if (victim) captured = { type: victim.type, color: victim.color };
+    next = next.filter((p) => p.square !== capSq);
+  }
+  const mover = next.find((p) => p.square === m.from);
+  if (!mover) return { frame: framesFromFen(m.after), captured }; // identity lost: resync from the engine
+  mover.square = m.to;
+  if (m.promotion) mover.type = m.promotion as PieceType;
+  if (m.isKingsideCastle() || m.isQueensideCastle()) {
+    const rank = m.color === "w" ? "1" : "8";
+    const [rf, rt] = m.isKingsideCastle() ? ["h", "f"] : ["a", "d"];
+    const rook = next.find((p) => p.square === rf + rank);
+    if (rook) rook.square = rt + rank;
+  }
+  return { frame: next, captured };
 }

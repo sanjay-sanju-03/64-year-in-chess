@@ -7,6 +7,7 @@ import { buildReplay } from "@/lib/replay";
 import type { LabTarget } from "./recap";
 import { Board } from "./board";
 import { Piece } from "./piece";
+import { PieceBurst } from "./piece-burst";
 import { ArrowIcon } from "./ui";
 
 const ease = [0.2, 0.9, 0.25, 1] as const;
@@ -292,6 +293,7 @@ function chapters(a: Analytics, username: string, avatar: string | undefined, on
           <button className="btn btn-ghost" style={{ color: "var(--cream)", borderColor: "var(--cream)" }} onClick={restart}>Watch again</button>
         </In>
       </div>
+      <PieceBurst x={72} y={38} count={34} spread={1.7} />
       <motion.div className="st-final-card" initial={{ rotate: 6, y: 40, opacity: 0 }} animate={{ rotate: 2, y: 0, opacity: 1 }} transition={{ type: "spring", stiffness: 110, damping: 15, delay: 0.15 }}>
         <p className="eyebrow" style={{ color: "var(--lime)" }}>{a.year} · year in chess</p>
         <p className="display" style={{ fontSize: 46, margin: "10px 0 14px", overflowWrap: "anywhere" }}>{username}</p>

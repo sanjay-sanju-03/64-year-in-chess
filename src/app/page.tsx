@@ -1,26 +1,47 @@
 "use client";
 import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { motion } from "motion/react";
 import { usernameSchema } from "@/lib/chesscom/schemas";
 import { ArrowIcon, Brand, Chip } from "@/components/ui";
 import { Piece } from "@/components/piece";
 import { HeroFallback } from "@/components/hero-fallback";
+import { IntroLoader } from "@/components/intro-loader";
+import { AnimatePresence } from "motion/react";
 import type { PieceType } from "@/lib/pieces";
 
 const HeroScene = dynamic(() => import("@/components/hero-scene"), { ssr: false, loading: () => <HeroFallback /> });
+const Arcade = dynamic(() => import("@/components/arcade").then((m) => m.Arcade), { ssr: false });
 
 const ease = [0.2, 0.9, 0.25, 1] as const;
 const rise = (delay: number) => ({ initial: { opacity: 0, y: 30 }, animate: { opacity: 1, y: 0 }, transition: { duration: 0.7, delay, ease } });
 const inView = { initial: { opacity: 0, y: 40 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: "-80px" }, transition: { duration: 0.6, ease } };
 const MARQUEE = ["Games played", "Rating peaks", "Openings", "Rivals", "Streaks", "Checkmates", "White vs Black", "Game of the year"];
 const HEAT = [0,1,0,2,1,0,3,2,0,1,3,1,0,0,2,3,1,0,2,2,1,3,0,2,1,0,3,1,2,1,0,2,1,3,2,0,1,2,3,2,1,0];
-const TRUTHS: [string, string, PieceType][] = [
-  ["\u201cJust one more game.\u201d", "The most-played opening in history. Usually at 1:47 a.m.", "p"],
-  ["The knight moves in an L.", "So does your rating after a bad night of bullet.", "n"],
-  ["A blunder is a surprise sacrifice.", "Nobody saw it coming. Least of all you. We\u2019ll count them, lovingly.", "q"],
+const TRUTHS: [string, string, PieceType, string][] = [
+  ["\u201cJust one more game.\u201d", "The most-played opening in history. Usually at 1:47 a.m.", "p", "Spoiler: it was not one more game. It was eleven."],
+  ["The knight moves in an L.", "So does your rating after a bad night of bullet.", "n", "Knights are the only pieces that jump over others. Ratings jump too, in both directions."],
+  ["A blunder is a surprise sacrifice.", "Nobody saw it coming. Least of all you. We\u2019ll count them, lovingly.", "q", "By most estimates there are more possible chess games than atoms in the universe. You found some of the weirder ones."],
 ];
+
+function TruthCard({ t, i }: { t: (typeof TRUTHS)[number]; i: number }) {
+  const [flipped, setFlipped] = useState(false);
+  const [title, body, piece, back] = t;
+  return (
+    <motion.button type="button" className={`truth ${flipped ? "flipped" : ""}`} onClick={() => setFlipped((f) => !f)} aria-pressed={flipped}
+      aria-label={flipped ? back : `${title} ${body} Tap to flip.`}
+      initial={{ opacity: 0, y: 40 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: "-80px" }} transition={{ duration: 0.6, ease, delay: i * 0.08 }}>
+      <span className="truth-inner">
+        <span className="truth-face">
+          <span className="num-badge"><Piece type={piece} fill="var(--ink)" stroke="var(--ink)" tight /></span>
+          <h3>{title}</h3><p>{body}</p><small>Tap to flip ↻</small>
+        </span>
+        <span className="truth-face truth-back"><span className="eyebrow">Fun fact</span><p>{back}</p><small>Tap to flip back ↻</small></span>
+      </span>
+    </motion.button>
+  );
+}
 
 export default function Landing() {
   const router = useRouter();
@@ -28,7 +49,10 @@ export default function Landing() {
   const [focused, setFocused] = useState(false);
   const [error, setError] = useState<string>();
   const [going, setGoing] = useState(false);
+  const [playing, setPlaying] = useState(false);
   const valid = usernameSchema.safeParse(name).success;
+  // Warm the arcade chunk in the background so opening it is instant.
+  useEffect(() => { const t = setTimeout(() => void import("@/components/arcade"), 3000); return () => clearTimeout(t); }, []);
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
@@ -40,6 +64,7 @@ export default function Landing() {
 
   return (
     <main>
+      <IntroLoader />
       <nav className="l-nav" aria-label="Primary">
         <a href="#top"><Brand /></a>
         <div className="l-nav-links"><a href="#discover">What you get</a><a href="#modes">How it works</a><a href="#truths">Chess truths</a></div>
@@ -70,7 +95,22 @@ export default function Landing() {
             </p>
           </motion.form>
         </div>
-        <div className="l-hero-art"><HeroScene /></div>
+        <div className={`l-hero-art ${playing ? "is-playing" : ""}`}>
+          <AnimatePresence mode="wait" initial={false}>
+            {playing ? (
+              <Arcade key="arcade" onClose={() => setPlaying(false)} />
+            ) : (
+              <motion.div key="scene" className="hero-stage" initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} exit={{ opacity: 0, scale: 0.9, filter: "blur(6px)" }} transition={{ duration: 0.45, ease }}>
+                <HeroScene onPlay={() => setPlaying(true)} />
+                <button type="button" className="play-cta" onClick={() => setPlaying(true)}>
+                  <span className="play-cta-ring" aria-hidden="true" />
+                  <Piece type="k" fill="var(--coral)" tight />
+                  <span><b>Play a quick puzzle</b><small>or tap the pieces to make them hop</small></span>
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </div>
       </section>
 
       <div className="marquee" aria-hidden="true">
@@ -149,12 +189,7 @@ export default function Landing() {
           <p>Some are rules. Most are coping mechanisms.</p>
         </motion.div>
         <div className="privacy-grid">
-          {TRUTHS.map(([t, d, piece], i) => (
-            <motion.div key={t} {...inView} transition={{ ...inView.transition, delay: i * 0.08 }}>
-              <span className="num-badge"><Piece type={piece} fill="var(--ink)" stroke="var(--ink)" tight /></span>
-              <h3>{t}</h3><p>{d}</p>
-            </motion.div>
-          ))}
+          {TRUTHS.map((t, i) => <TruthCard key={t[0]} t={t} i={i} />)}
         </div>
       </section>
 

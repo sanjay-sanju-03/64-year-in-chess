@@ -8,6 +8,7 @@ import { Story } from "./story";
 import { Lab, type LabTab } from "./lab";
 import { ArrowIcon, Brand, Chip, StatusScreen } from "./ui";
 import { Piece } from "./piece";
+import { FloatingPieces } from "./floating-pieces";
 
 type MonthState = { month: string; games: number; failed?: boolean };
 type Phase =
@@ -32,6 +33,7 @@ function Loading({ phase, username, year }: { phase: Extract<Phase, { k: "collec
   const got = phase.months.reduce((n, m) => n + m.games, 0);
   return (
     <main className="load" aria-busy="true">
+      <FloatingPieces className="fp-dim" />
       <section>
         <Chip dot>{username} · {year}</Chip>
         <h1 className="display">Rebuilding<br /><span className="hl">your year.</span></h1>

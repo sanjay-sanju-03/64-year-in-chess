@@ -1,4 +1,5 @@
 import { Suspense } from "react";
+import { LoaderScene } from "@/components/floating-pieces";
 import { ProfileView } from "@/components/profile-view";
 
 async function Inner({ params }: { params: PageProps<"/recap/[username]">["params"] }) {
@@ -8,7 +9,7 @@ async function Inner({ params }: { params: PageProps<"/recap/[username]">["param
 
 export default function Page(props: PageProps<"/recap/[username]">) {
   return (
-    <Suspense fallback={<main className="flex-1 p-8 text-muted">Loading…</main>}>
+    <Suspense fallback={<LoaderScene caption="Finding your board" />}>
       <Inner params={props.params} />
     </Suspense>
   );
