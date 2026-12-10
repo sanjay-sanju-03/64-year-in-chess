@@ -4,6 +4,8 @@
 
 No login and no password. It only reads data Chess.com already publishes for every player.
 
+The 404 and error pages use the same theme, and the 3D hero falls back to a static image when WebGL isn't available.
+
 ## What it does
 
 - **Story mode.** Up to 12 full-screen chapters, each with its own colour and visual: games played, your chess rhythm (calendar heatmap), rating journey, opening identity, White vs Black, favourite time control, biggest rival, how you win, game of the year, data-backed personality traits and a final summary card. Navigate by tapping, swiping, scrolling or with the arrow and Page keys (they keep working after you click a button). Escape jumps to the lab.
@@ -14,7 +16,7 @@ No login and no password. It only reads data Chess.com already publishes for eve
 - **Live loading.** Month tiles light up as each monthly archive actually arrives. There is no fake progress bar.
 - **Relaxed loader.** Colourful pieces drift across the screen while a knight hops an L-shaped loop. It covers the landing page only until the fonts and 3D board are ready, can be tapped to skip, and also appears while recap pages load. It's pure CSS, so it animates before JavaScript loads.
 - **Chess arcade on the landing page.** Tap a 3D piece and it hops and spins. Tap the board, or "Play a quick puzzle", to open:
-  - **Mate in one:** 15 classic checkmate patterns. Tap or drag to move. A wrong move shakes the board and slides back; a mate tips the king over with a confetti burst. Hint, Show me and Skip are available.
+  - **Mate in one:** 16 classic checkmate patterns. Tap or drag to move. A wrong move shakes the board and slides back; a mate tips the king over with a confetti burst. Hint, Show me and Skip are available.
   - **Knight quest:** hop a knight to the star around pawns, and try to match the shortest route.
   - Solved puzzles, streak and quests are saved in the browser (`localStorage`).
 - **Staunton pieces.** Every piece follows the FIDE-recommended proportions (king 9.5 cm, queen 8.5, bishop 7, knight 6, rook 5.5, pawn 5; base 40–50% of the height). One set of turned profiles feeds the SVG icons, the share-card canvas and the 3D hero, where the pieces are lathed with a satin finish, a carved bishop notch, a queen coronet, rook battlements and a cross on the king.
@@ -32,6 +34,7 @@ No login and no password. It only reads data Chess.com already publishes for eve
 | Charts | Recharts (lab rating chart), custom SVG elsewhere |
 | Validation | Zod for usernames and every Chess.com response |
 | Tests | Vitest, Testing Library and jsdom; Chess.com is always mocked |
+| Monitoring | Vercel Analytics and Speed Insights (page views and Core Web Vitals, no cookies) |
 
 ## Getting started
 
@@ -66,7 +69,8 @@ CHESSCOM_USER_AGENT="64-year-in-chess/1.0 (you@example.com)"
 src/
   app/
     page.tsx                         Landing page
-    layout.tsx, globals.css          Fonts, footer, design tokens, all styles
+    layout.tsx, globals.css          Fonts, footer, Vercel Analytics, design tokens, all styles
+    not-found.tsx, error.tsx, global-error.tsx  Themed 404 and error pages
     icon.svg                         Favicon
     recap/[username]/page.tsx        Player confirmation + year picker
     recap/[username]/[year]/page.tsx Loading, story and analytics lab
@@ -102,15 +106,19 @@ src/
 
 ## How the data works
 
-- All Chess.com requests run on the server (Route Handlers) against the fixed host `api.chess.com/pub`. The app accepts usernames only, never URLs.
-- Monthly archives are fetched one at a time, with retries and backoff on rate limits (429), server errors and timeouts. Each request has a timeout, `Retry-After` waits are capped at 10 s, a whole collection has a 240 s budget, and a year is capped at 25,000 games.
-- When the browser closes the stream, the server stops fetching. Two requests for the same player and year share one collection.
-- `/api/collect` only answers same-origin requests (`Sec-Fetch-Site`) and limits each IP to 6 new collections per 10 minutes. These limits are per server instance. Profile and archive-list responses are cached for an hour. Monthly archives are not cached: they can exceed Next.js's 2 MB cache limit, and they contain full move records.
-- Games are validated, normalised to the player's point of view (colour, result, how the game ended, opening) and de-duplicated by game ID.
-- One malformed game is skipped without losing the rest of its month. Game, avatar and archive links are checked before use.
-- One analytics payload (`buildAnalytics`) feeds both the story and the lab, so the same number is never calculated twice in different ways.
+- All Chess.com requests run on the server (Route Handlers) against the fixed host `api.chess.com/pub`. The app accepts usernames only, never URLs. Usernames and years are validated (a year must be four digits).
+- Monthly archives are fetched one at a time, with retries and backoff on rate limits (429), server errors and timeouts. A response that isn't JSON fails once instead of being retried.
+- Profile and archive-list responses are cached for an hour. Monthly archives are not cached: they can exceed Next.js's 2 MB cache limit, and they contain full move records.
+- Games are validated, normalised to the player's point of view (colour, result, how the game ended, opening) and de-duplicated by game ID. One malformed game is skipped without losing the rest of its month. Game, avatar and archive links are checked before use.
+- One analytics payload (`buildAnalytics`) feeds both the story and the lab, so the same number is never calculated twice in different ways. A 20,000-game year builds in under a second.
 
-- Every page is served with a Content Security Policy, `nosniff`, `frame-ancestors 'none'` and related headers, and without `X-Powered-By`.
+### Limits and protection
+
+- Each Chess.com request has a timeout, `Retry-After` waits are capped at 10 s, a whole collection has a 240 s budget, and a year is capped at 25,000 games.
+- When the browser closes the stream, the server stops fetching. Two requests for the same player and year share one collection.
+- `/api/collect` only answers same-origin requests (`Sec-Fetch-Site`) and limits each IP to 6 new collections per 10 minutes. These limits are kept in memory on each server instance.
+- Every page is served with a Content Security Policy, `X-Content-Type-Options: nosniff`, `frame-ancestors 'none'`, a Referrer-Policy and a Permissions-Policy, and without `X-Powered-By`.
+- Closed or renamed accounts get a clear "closed or unavailable" message, and Chess.com outages are reported as outages, not as "no games".
 
 ### Formulas and rules
 
