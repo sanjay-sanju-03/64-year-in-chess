@@ -1,5 +1,9 @@
 import { z } from "zod";
 
+// In the browser, skip Zod's JIT: its `new Function` probe trips our CSP (no 'unsafe-eval').
+// Browser-side validation is tiny (usernames), so the interpreter is plenty fast.
+if (typeof window !== "undefined") z.config({ jitless: true });
+
 /** Chess.com usernames: letters, digits, underscore, hyphen. Max 25 chars. */
 export const usernameSchema = z
   .string()
