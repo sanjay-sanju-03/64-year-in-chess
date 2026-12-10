@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Bricolage_Grotesque, DM_Sans, JetBrains_Mono } from "next/font/google";
+import { Analytics } from "@vercel/analytics/next";
 import { Providers } from "@/components/providers";
 import { Brand } from "@/components/ui";
 import "./globals.css";
@@ -24,6 +25,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
           <Brand />
           <p>Made for people who replay their losses in the shower. Good luck with the next one. Castle early.</p>
         </footer>
+        <Analytics />
       </body>
     </html>
   );
