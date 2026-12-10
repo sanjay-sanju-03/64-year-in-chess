@@ -4,60 +4,124 @@ import { ContactShadows, Float } from "@react-three/drei";
 import { useReducedMotion } from "motion/react";
 import { catchError } from "next/error";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import type { Group } from "three";
+import { ExtrudeGeometry, LatheGeometry, Matrix4, Shape, SphereGeometry, Vector2, Vector3, type Group } from "three";
+import { BISHOP_NOTCH, KING_CROSS, KNIGHT_EYE, KNIGHT_HEAD, PROFILES, QUEEN_CORONET, ROOK_BATTLEMENTS, type Pt } from "@/lib/pieces";
 import { webglAvailable } from "@/lib/webgl";
 import { HeroFallback } from "./hero-fallback";
 
 const C = { cream: "#fff3e2", ink: "#141216", lime: "#d4f54c", coral: "#ff6a55", sun: "#ffc93e", cobalt: "#2456ff", pink: "#ff93cd" };
 
 function Mat({ color }: { color: string }) {
-  return <meshStandardMaterial color={color} roughness={0.55} metalness={0.02} />;
+  // Satin lacquer, like turned and polished boxwood or ebony.
+  return <meshPhysicalMaterial color={color} roughness={0.38} metalness={0} clearcoat={0.55} clearcoatRoughness={0.3} />;
 }
 
-/* Geometric pieces built from primitives, matching the 2D set. */
+/* Staunton pieces turned from the shared profiles in lib/pieces (millimetres → scene units). */
+const MM = 0.0175;
+const Y_UP = new Matrix4().makeRotationX(-Math.PI / 2);
+const lathe = (pts: Pt[]) => new LatheGeometry(pts.map(([r, y]) => new Vector2(r * MM, y * MM)), 72, Math.PI);
+function extrude(outline: Pt[], depthMm: number, bevelMm: number) {
+  const shape = new Shape(outline.map(([x, y]) => new Vector2(x * MM, y * MM)));
+  const g = new ExtrudeGeometry(shape, { depth: depthMm * MM, bevelEnabled: true, bevelThickness: bevelMm * MM, bevelSize: bevelMm * 0.8 * MM, bevelSegments: 4, curveSegments: 6 });
+  return g.translate(0, 0, (-depthMm * MM) / 2);
+}
+/** Cuts the bishop's notch: a groove pressed into the front of the mitre. */
+function carveNotch(g: LatheGeometry) {
+  const { from, to, width, depth } = BISHOP_NOTCH;
+  const ux = to[0] - from[0], uy = to[1] - from[1], len = Math.hypot(ux, uy);
+  const dir = [ux / len, uy / len], nrm = [-dir[1], dir[0]];
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i) / MM, y = pos.getY(i) / MM, z = pos.getZ(i) / MM;
+    if (z < -2) continue;
+    const along = (x - from[0]) * dir[0] + (y - from[1]) * dir[1];
+    const off = Math.abs((x - from[0]) * nrm[0] + (y - from[1]) * nrm[1]);
+    if (along < -1 || along > len + 1 || off > width) continue;
+    const r = Math.hypot(x, z);
+    if (r < 0.5) continue;
+    const k = Math.max(0, r - depth * (1 - off / width)) / r;
+    pos.setX(i, x * k * MM);
+    pos.setZ(i, z * k * MM);
+  }
+  g.computeVertexNormals();
+  // computeVertexNormals splits the lathe seam (at the back); average it back together.
+  const n = g.attributes.normal, rows = PROFILES.b.pts.length, last = 72 * rows;
+  for (let j = 0; j < rows; j++) {
+    const a = new Vector3().fromBufferAttribute(n, j).add(new Vector3().fromBufferAttribute(n, last + j)).normalize();
+    n.setXYZ(j, a.x, a.y, a.z);
+    n.setXYZ(last + j, a.x, a.y, a.z);
+  }
+  return g;
+}
+function merlon(startDeg: number, spanDeg: number) {
+  const { inner, outer, bottom, top } = ROOK_BATTLEMENTS;
+  const a0 = (startDeg * Math.PI) / 180, a1 = ((startDeg + spanDeg) * Math.PI) / 180;
+  const s = new Shape();
+  s.absarc(0, 0, outer * MM, a0, a1, false);
+  s.absarc(0, 0, inner * MM, a1, a0, true);
+  const g = new ExtrudeGeometry(s, { depth: (top - bottom - 0.5) * MM, bevelEnabled: true, bevelThickness: 0.5 * MM, bevelSize: 0.4 * MM, bevelSegments: 2, curveSegments: 10 });
+  return g.applyMatrix4(Y_UP).translate(0, bottom * MM, 0);
+}
+
+let cached: ReturnType<typeof buildGeometry> | undefined;
+function buildGeometry() {
+  return {
+    pawn: lathe(PROFILES.p.pts),
+    rook: lathe(PROFILES.r.pts),
+    merlons: Array.from({ length: ROOK_BATTLEMENTS.count }, (_, i) => merlon(90 + i * (360 / ROOK_BATTLEMENTS.count) - ROOK_BATTLEMENTS.spanDeg / 2, ROOK_BATTLEMENTS.spanDeg)),
+    knightFoot: lathe(PROFILES.nFoot.pts),
+    knightHead: extrude(KNIGHT_HEAD, 11, 2.4),
+    bishop: carveNotch(lathe(PROFILES.b.pts)),
+    queen: lathe(PROFILES.q.pts),
+    kingBody: lathe(PROFILES.k.pts),
+    kingCross: extrude(KING_CROSS, 3.6, 0.7),
+    ball: new SphereGeometry(1, 20, 14),
+  };
+}
+const geometry = () => (cached ??= buildGeometry());
+
 function Pawn({ color }: { color: string }) {
-  return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.7, 0.12, 0.7]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.35} castShadow><boxGeometry args={[0.32, 0.46, 0.32]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.82} castShadow><sphereGeometry args={[0.3, 48, 32]} /><Mat color={color} /></mesh>
-  </group>;
+  return <mesh geometry={geometry().pawn} castShadow><Mat color={color} /></mesh>;
 }
 function Rook({ color }: { color: string }) {
+  const g = geometry();
   return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.8, 0.12, 0.8]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.55} castShadow><boxGeometry args={[0.62, 0.86, 0.62]} /><Mat color={color} /></mesh>
-    {[-0.21, 0.21].flatMap((x) => [-0.21, 0.21].map((z) => (
-      <mesh key={`${x}${z}`} position={[x, 1.1, z]} castShadow><boxGeometry args={[0.2, 0.24, 0.2]} /><Mat color={color} /></mesh>
-    )))}
+    <mesh geometry={g.rook} castShadow><Mat color={color} /></mesh>
+    {g.merlons.map((m, i) => <mesh key={i} geometry={m} castShadow><Mat color={color} /></mesh>)}
   </group>;
 }
 function Knight({ color }: { color: string }) {
+  const g = geometry();
+  const [ex, ey] = KNIGHT_EYE;
   return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.8, 0.12, 0.8]} /><Mat color={color} /></mesh>
-    <mesh position={[-0.12, 0.62, 0]} castShadow><boxGeometry args={[0.38, 1.0, 0.5]} /><Mat color={color} /></mesh>
-    <mesh position={[0.12, 1.02, 0]} castShadow><boxGeometry args={[0.86, 0.36, 0.5]} /><Mat color={color} /></mesh>
+    <mesh geometry={g.knightFoot} castShadow><Mat color={color} /></mesh>
+    <mesh geometry={g.knightHead} castShadow><Mat color={color} /></mesh>
+    {[1, -1].map((side) => (
+      <mesh key={side} geometry={g.ball} position={[ex * MM, ey * MM, side * 7.4 * MM]} scale={[1.7 * MM, 1.3 * MM, 0.8 * MM]}>
+        <meshStandardMaterial color={C.ink} roughness={0.3} />
+      </mesh>
+    ))}
   </group>;
 }
 function Bishop({ color }: { color: string }) {
-  return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.8, 0.12, 0.8]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.42} castShadow><cylinderGeometry args={[0.14, 0.3, 0.62, 40]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.98} rotation-z={Math.PI / 4} castShadow><boxGeometry args={[0.16, 0.74, 0.3]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.98} rotation-z={-Math.PI / 4} castShadow><boxGeometry args={[0.16, 0.74, 0.3]} /><Mat color={color} /></mesh>
-  </group>;
+  return <mesh geometry={geometry().bishop} castShadow><Mat color={color} /></mesh>;
 }
 function Queen({ color }: { color: string }) {
+  const g = geometry();
+  const { count, radius, y, ball } = QUEEN_CORONET;
   return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.86, 0.12, 0.86]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.55} castShadow><cylinderGeometry args={[0.2, 0.38, 0.88, 48]} /><Mat color={color} /></mesh>
-    <mesh position-y={1.26} castShadow><sphereGeometry args={[0.36, 48, 32]} /><Mat color={color} /></mesh>
+    <mesh geometry={g.queen} castShadow><Mat color={color} /></mesh>
+    {Array.from({ length: count }, (_, i) => {
+      const a = (i / count) * Math.PI * 2;
+      return <mesh key={i} geometry={g.ball} position={[Math.sin(a) * radius * MM, y * MM, Math.cos(a) * radius * MM]} scale={ball * MM} castShadow><Mat color={color} /></mesh>;
+    })}
   </group>;
 }
 function King({ color }: { color: string }) {
+  const g = geometry();
   return <group>
-    <mesh position-y={0.06} castShadow><boxGeometry args={[0.9, 0.12, 0.9]} /><Mat color={color} /></mesh>
-    <mesh position-y={0.62} castShadow><boxGeometry args={[0.5, 1.0, 0.5]} /><Mat color={color} /></mesh>
-    <mesh position-y={1.5} rotation={[Math.PI / 4, 0, Math.PI / 4]} castShadow><boxGeometry args={[0.52, 0.52, 0.52]} /><Mat color={color} /></mesh>
+    <mesh geometry={g.kingBody} castShadow><Mat color={color} /></mesh>
+    <mesh geometry={g.kingCross} castShadow><Mat color={color} /></mesh>
   </group>;
 }
 
@@ -110,8 +174,8 @@ function Rig({ still, onPlay }: { still: boolean; onPlay: () => void }) {
     <Hop still={still} position={[0.5, 0.02, 0.5]}><Queen color={C.sun} /></Hop>
     <Hop still={still} position={[1.5, 0.02, -0.5]}><Rook color={C.cream} /></Hop>
     <Hop still={still} position={[-1.5, 0.02, 0.5]}><Pawn color={C.ink} /></Hop>
-    <Floaty still={still}><Hop still={still} position={[1.9, 1.7, 1.2]} rotation={[0.3, 0.6, 0.25]}><Knight color={C.cobalt} /></Hop></Floaty>
-    <Floaty still={still} speed={1.1}><Hop still={still} position={[-2.1, 2.0, -1.1]} rotation={[-0.25, 0.4, -0.3]}><Bishop color={C.pink} /></Hop></Floaty>
+    <Floaty still={still}><Hop still={still} position={[1.9, 1.7, 1.2]} rotation={[0.12, 1.25, 0.18]}><Knight color={C.cobalt} /></Hop></Floaty>
+    <Floaty still={still} speed={1.1}><Hop still={still} position={[-2.1, 2.0, -1.1]} rotation={[-0.15, 1.1, -0.25]}><Bishop color={C.pink} /></Hop></Floaty>
     <Floaty still={still} speed={1.7}><Hop still={still} position={[0.2, 2.6, -2.2]} rotation={[0.4, 0, 0.5]} scale={0.7}><Pawn color={C.lime} /></Hop></Floaty>
   </group>;
 }
