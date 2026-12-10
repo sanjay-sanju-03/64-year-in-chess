@@ -13,6 +13,11 @@ export interface Record3 {
   winPct: number;
 }
 
+/** Score for display: "—" when no game had a known result (e.g. a year of aborted games). */
+export function scoreText(r: Pick<Record3, "games" | "scorePct">, decimals = 1): string {
+  return r.games ? `${r.scorePct.toFixed(decimals)}%` : "—";
+}
+
 export function record(games: NormalizedGame[]): Record3 {
   let wins = 0, losses = 0, draws = 0;
   for (const g of games) {

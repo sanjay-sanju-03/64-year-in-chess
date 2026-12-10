@@ -2,7 +2,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { buildAnalytics, downsamplePoints, filterToYear, record, type Analytics } from "@/lib/analytics";
+import { buildAnalytics, downsamplePoints, filterToYear, record, scoreText, type Analytics } from "@/lib/analytics";
 import type { NormalizedGame } from "@/lib/types";
 import type { LabTarget } from "./recap";
 import { Replay } from "./replay";
@@ -10,8 +10,8 @@ import { ShareStudio } from "./share-card";
 import { Piece } from "./piece";
 import { ArrowIcon, Chip } from "./ui";
 
-export const LAB_TABS = ["Overview", "Ratings", "Openings", "Activity", "Opponents", "Endings", "Games", "Share"] as const;
-export type LabTab = (typeof LAB_TABS)[number];
+import { LAB_TABS, type LabTab } from "@/lib/recap-state";
+export { LAB_TABS, type LabTab };
 
 const BLURB: Record<LabTab, string> = {
   Overview: "The whole year on one page. Every card links deeper.",
@@ -131,7 +131,7 @@ function Overview({ a, go }: { a: Analytics; go: (t: LabTab) => void }) {
       <Card title="Your year" span={8} tone="hero" tag="Verified" note="Score counts a win as 1 and a draw as ½, divided by games with a known result.">
         <div className="stats">
           <Stat label="Games" value={a.totalGames.toLocaleString()} sub={`${a.ratedGames.toLocaleString()} rated`} />
-          <Stat label="Score" value={pct(a.summary.scorePct)} sub={`${pct(a.summary.winPct)} won outright`} />
+          <Stat label="Score" value={scoreText(a.summary)} sub={a.summary.games ? `${pct(a.summary.winPct)} won outright` : "no recorded results"} />
           <Stat label="Active days" value={a.activeDays} sub={`${a.avgGamesPerActiveDay.toFixed(1)} games a day`} />
           <Stat label="Opponents" value={a.opponents.uniqueOpponents.toLocaleString()} sub="different players" />
         </div>
@@ -414,8 +414,9 @@ function Games({ games, a, selected, setSelected }: { games: NormalizedGame[]; a
   );
 }
 
-export function Lab({ a: full, games, username, initial }: { a: Analytics; games: NormalizedGame[]; username: string; initial: LabTarget }) {
+export function Lab({ a: full, games, username, initial, onTab }: { a: Analytics; games: NormalizedGame[]; username: string; initial: LabTarget; onTab?: (t: LabTab) => void }) {
   const [tab, setTab] = useState<LabTab>(initial.tab);
+  useEffect(() => { onTab?.(tab); }, [tab, onTab]);
   const [format, setFormat] = useState("all");
   const [selected, setSelected] = useState<string | undefined>(initial.gameId);
   const [hideNames, setHideNames] = useState(false);

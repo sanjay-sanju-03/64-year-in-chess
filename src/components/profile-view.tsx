@@ -5,6 +5,7 @@ import { motion } from "motion/react";
 import { useEffect, useState } from "react";
 import type { Profile } from "@/lib/chesscom/schemas";
 import { ArrowIcon, Brand, Chip, StatusScreen } from "./ui";
+import { Avatar } from "./avatar";
 
 type State = { s: "loading" } | { s: "error"; code?: string; message: string } | { s: "ok"; profile: Profile; years: number[] };
 
@@ -52,10 +53,12 @@ export function ProfileView({ username }: { username: string }) {
 
   if (state.s === "loading") return <Skeleton />;
   if (state.s === "error") {
-    const notFound = state.code === "not_found" || state.code === "invalid";
+    const closed = state.code === "gone";
+    const notFound = closed || state.code === "not_found" || state.code === "invalid";
     return (
       <StatusScreen icon={notFound ? "?" : "!"} tone={notFound ? "calm" : "alert"} kicker="Player search"
-        title={notFound ? "No player by that name." : "Chess.com didn't answer."} body={state.message}>
+        title={closed ? "This account isn't available." : notFound ? "No player by that name." : "Chess.com didn't answer."}
+        body={closed ? "It may have been closed or renamed on Chess.com." : state.message}>
         {!notFound && <button className="btn" onClick={() => { setState({ s: "loading" }); setAttempt((a) => a + 1); }}>Try again</button>}
         <Link href="/" className="btn btn-cream">Search another username</Link>
       </StatusScreen>
@@ -71,9 +74,8 @@ export function ProfileView({ username }: { username: string }) {
           <div className="p-avatar-side">
             {p.title && <span className="p-title-badge">{p.title}</span>}
             <motion.div initial={{ scale: 0.6, rotate: -12 }} animate={{ scale: 1, rotate: 0 }} transition={{ type: "spring", stiffness: 220, damping: 16, delay: 0.15 }}>
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              {p.avatar ? <img src={p.avatar} alt={`${p.username}'s avatar`} width={200} height={200} className="p-avatar" />
-                : <div className="p-avatar p-avatar-fallback" aria-hidden="true">{p.username[0]?.toUpperCase()}</div>}
+              <Avatar src={p.avatar} alt={`${p.username}'s avatar`} size={200} className="p-avatar"
+                fallback={<div className="p-avatar p-avatar-fallback" aria-hidden="true">{p.username[0]?.toUpperCase()}</div>} />
             </motion.div>
           </div>
           <div className="p-body">

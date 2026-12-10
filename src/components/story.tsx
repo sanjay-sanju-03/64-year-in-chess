@@ -1,7 +1,9 @@
 "use client";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { downsamplePoints, type Analytics } from "@/lib/analytics";
+import { downsamplePoints, scoreText, type Analytics } from "@/lib/analytics";
+import { storyKeyAction } from "@/lib/story-keys";
+import { Avatar } from "./avatar";
 import type { PieceType } from "@/lib/pieces";
 import { buildReplay } from "@/lib/replay";
 import type { LabTarget } from "./recap";
@@ -97,8 +99,7 @@ function chapters(a: Analytics, username: string, avatar: string | undefined, on
     <In><span className="st-kicker">64 presents</span></In>
     {avatar && (
       <In d={0.1}>
-        {/* eslint-disable-next-line @next/next/no-img-element -- remote Chess.com avatar, not optimised */}
-        <img src={avatar} alt="" width={110} height={110} className="st-avatar" />
+        <Avatar src={avatar} alt="" size={110} className="st-avatar" />
       </In>
     )}
     <In d={0.15}><h2 className="st-title display st-mega">Your<br /><span className="acc">{a.year}.</span></h2></In>
@@ -108,7 +109,9 @@ function chapters(a: Analytics, username: string, avatar: string | undefined, on
   out.push({ id: "numbers", theme: "lime", label: "Numbers", node: <>
     <In><span className="st-kicker">Your year in numbers</span></In>
     <In d={0.08}><h2 className="st-title display st-mega"><CountUp to={a.totalGames} /></h2></In>
-    <In d={0.14}><p className="st-text" style={{ marginTop: 14 }}><b>games played.</b> You scored <b>{s.scorePct.toFixed(1)}%</b>, counting a draw as half a win.</p></In>
+    <In d={0.14}><p className="st-text" style={{ marginTop: 14 }}><b>games played.</b> {s.games
+      ? <>You scored <b>{scoreText(s)}</b>, counting a draw as half a win.</>
+      : <>None of them had a recorded result, so there&apos;s no score this time.</>}</p></In>
     <In d={0.24} className="st-wdl">
       <div><span>Wins ✓</span><b className="display"><CountUp to={s.wins} /></b></div>
       <div><span>Draws =</span><b className="display"><CountUp to={s.draws} /></b></div>
@@ -325,11 +328,10 @@ export function Story({ a, username, avatar, onLab }: { a: Analytics; username: 
 
   useEffect(() => {
     const k = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      if (t?.closest("button, a, input, select, textarea")) return;
-      if (e.key === "ArrowRight" || e.key === " " || e.key === "PageDown") { e.preventDefault(); go(i + 1); }
-      else if (e.key === "ArrowLeft" || e.key === "PageUp") { e.preventDefault(); go(i - 1); }
-      else if (e.key === "Escape") onLab({ tab: "Overview" });
+      const action = storyKeyAction(e.key, e.target);
+      if (action === "next") { e.preventDefault(); go(i + 1); }
+      else if (action === "prev") { e.preventDefault(); go(i - 1); }
+      else if (action === "exit") onLab({ tab: "Overview" });
     };
     window.addEventListener("keydown", k);
     return () => window.removeEventListener("keydown", k);

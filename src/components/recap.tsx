@@ -6,7 +6,8 @@ import { buildAnalytics } from "@/lib/analytics";
 import type { CollectEvent, CollectedYear } from "@/lib/types";
 import { readCollectStream, StreamError } from "@/lib/ndjson";
 import { Story } from "./story";
-import { Lab, type LabTab } from "./lab";
+import { Lab } from "./lab";
+import { forgetYear, readRecapUrl, recallYear, recapSearch, rememberYear, type LabTab, type RecapView } from "@/lib/recap-state";
 import { ArrowIcon, Brand, Chip, StatusScreen } from "./ui";
 import { Piece } from "./piece";
 import { FloatingPieces } from "./floating-pieces";
@@ -96,21 +97,51 @@ function Ready({ data, onStory, onLab, onRetry }: { data: CollectedYear; onStory
   );
 }
 
+/** View and lab tab from the address bar. The first render always shows the loading screen, so this can't cause a hydration mismatch. */
+function urlState() {
+  return readRecapUrl(typeof window === "undefined" ? "" : window.location.search);
+}
+function writeUrl(view: RecapView, tab: LabTab, mode: "push" | "replace") {
+  const search = recapSearch(view, tab);
+  if (search === window.location.search) return;
+  const url = window.location.pathname + search + window.location.hash;
+  if (mode === "push") window.history.pushState(null, "", url);
+  else window.history.replaceState(null, "", url);
+}
 export function Recap({ username, year }: { username: string; year: number }) {
-  const [phase, setPhase] = useState<Phase>({ k: "collecting", stage: "profile", months: [] });
-  const [view, setView] = useState<"intro" | "story" | "lab">("intro");
-  const [labTarget, setLabTarget] = useState<LabTarget>({ tab: "Overview" });
+  const [phase, setPhase] = useState<Phase>(() => {
+    const cached = typeof window === "undefined" ? undefined : recallYear(username, year);
+    return cached ? { k: "ready", data: cached } : { k: "collecting", stage: "profile", months: [] };
+  });
+  const [view, setView] = useState<RecapView>(() => urlState().view);
+  const [labTarget, setLabTarget] = useState<LabTarget>(() => ({ tab: urlState().tab }));
   const [avatar, setAvatar] = useState<string>();
   const [attempt, setAttempt] = useState(0);
   const tz = useTimezone();
   const abort = useRef<AbortController | null>(null);
 
+  useEffect(() => {
+    const ctl = new AbortController();
+    fetch(`/api/profile/${encodeURIComponent(username)}?archives=0`, { signal: ctl.signal })
+      .then((r) => (r.ok ? r.json() : null)).then((j) => j?.profile?.avatar && setAvatar(j.profile.avatar)).catch(() => {});
+    return () => ctl.abort();
+  }, [username]);
+
+  // Back/Forward between the intro, story and lab entries this page pushed.
+  useEffect(() => {
+    const onPop = () => {
+      const s = readRecapUrl(window.location.search);
+      setView(s.view);
+      if (s.view === "lab") setLabTarget((t) => (t.tab === s.tab ? t : { tab: s.tab }));
+    };
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+
   const run = useCallback(async () => {
     abort.current?.abort();
     const ctl = new AbortController();
     abort.current = ctl;
-    fetch(`/api/profile/${encodeURIComponent(username)}?archives=0`, { signal: ctl.signal })
-      .then((r) => (r.ok ? r.json() : null)).then((j) => j?.profile?.avatar && setAvatar(j.profile.avatar)).catch(() => {});
     try {
       const res = await fetch(`/api/collect/${encodeURIComponent(username)}/${year}`, { signal: ctl.signal });
       if (!res.ok || !res.body) {
@@ -118,6 +149,7 @@ export function Recap({ username, year }: { username: string; year: number }) {
         return setPhase({ k: "error", code: j.code ?? "unavailable", message: j.message ?? "The request failed." });
       }
       await readCollectStream(res.body, (ev: CollectEvent) => {
+        if (ev.type === "done") rememberYear(username, year, ev.data);
         setPhase((p) => {
           if (ev.type === "error") return { k: "error", code: ev.code, message: ev.message };
           if (ev.type === "done") return { k: "ready", data: ev.data };
@@ -135,21 +167,34 @@ export function Recap({ username, year }: { username: string; year: number }) {
   }, [username, year]);
 
   useEffect(() => {
+    // Coming back to a year collected earlier in this tab: nothing to download.
+    if (attempt === 0 && recallYear(username, year)) return;
     const t = setTimeout(() => void run(), 0);
     return () => { clearTimeout(t); abort.current?.abort(); };
-  }, [run, attempt]);
+  }, [run, attempt, username, year]);
 
+  const retry = () => { forgetYear(username, year); setPhase({ k: "collecting", stage: "profile", months: [] }); setAttempt((n) => n + 1); };
   const analytics = useMemo(() => (phase.k === "ready" ? buildAnalytics(phase.data.games, year, tz) : null), [phase, year, tz]);
-  const openLab = useCallback((t: LabTarget = { tab: "Overview" }) => { setLabTarget(t); setView("lab"); window.scrollTo({ top: 0 }); }, []);
+  const showStory = () => { setView("story"); writeUrl("story", labTarget.tab, "push"); };
+  const openLab = useCallback((t: LabTarget = { tab: "Overview" }) => {
+    setLabTarget(t);
+    setView("lab");
+    writeUrl("lab", t.tab, "push");
+    window.scrollTo({ top: 0 });
+  }, []);
+  // Tab changes inside the lab update the address without adding history entries.
+  const onLabTab = useCallback((t: LabTab) => writeUrl("lab", t, "replace"), []);
 
   if (phase.k === "error") {
-    const none = phase.code === "no_archives" || phase.code === "invalid";
+    const closed = phase.code === "gone" || phase.code === "not_found";
+    const none = closed || phase.code === "no_archives" || phase.code === "invalid";
     return (
       <StatusScreen icon={none ? "0" : "!"} tone={none ? "calm" : "alert"} kicker={none ? "Nothing to show" : "Collection stopped"}
-        title={none ? `No public games in ${year}.` : phase.code === "rate_limited" ? "Chess.com asked us to slow down."
+        title={closed ? "This account is closed or unavailable." : none ? `No public games in ${year}.` : phase.code === "rate_limited" ? "Chess.com asked us to slow down."
           : phase.code === "too_many_requests" ? "Easy there, speed-runner." : "We couldn't finish."}
-        body={phase.code === "invalid" ? "That year isn't available. Pick one of the years listed on the profile page." : phase.message}>
-        {!none && <button className="btn" onClick={() => { setPhase({ k: "collecting", stage: "profile", months: [] }); setAttempt((a) => a + 1); }}>Try again</button>}
+        body={closed ? "Chess.com has no public games for this player. The account may have been closed or renamed."
+          : phase.code === "invalid" ? "That year isn't available. Pick one of the years listed on the profile page." : phase.message}>
+        {!none && <button className="btn" onClick={retry}>Try again</button>}
         <Link className="btn btn-cream" href={`/recap/${encodeURIComponent(username)}`}>Pick another year</Link>
       </StatusScreen>
     );
@@ -164,22 +209,21 @@ export function Recap({ username, year }: { username: string; year: number }) {
     );
   }
   if (view === "intro")
-    return <Ready data={phase.data} onStory={() => setView("story")} onLab={() => openLab()}
-      onRetry={() => { setPhase({ k: "collecting", stage: "profile", months: [] }); setAttempt((n) => n + 1); }} />;
+    return <Ready data={phase.data} onStory={showStory} onLab={() => openLab()} onRetry={retry} />;
 
   return (
     <>
       <header className="a-head">
         <Link href="/" aria-label="64 home"><Brand /></Link>
         <nav className="a-toggle" aria-label="Choose experience">
-          <button aria-pressed={view === "story"} onClick={() => setView("story")}>Story</button>
+          <button aria-pressed={view === "story"} onClick={showStory}>Story</button>
           <button aria-pressed={view === "lab"} onClick={() => openLab(labTarget)}>Analytics</button>
         </nav>
         <button className="btn btn-lime btn-sm a-share" onClick={() => openLab({ tab: "Share" })}>Share</button>
       </header>
       {view === "story"
         ? <Story a={analytics} username={username} avatar={avatar} onLab={openLab} />
-        : <Lab key={`${labTarget.tab}-${labTarget.gameId ?? ""}`} a={analytics} games={phase.data.games} username={username} initial={labTarget} />}
+        : <Lab key={`${labTarget.tab}-${labTarget.gameId ?? ""}`} a={analytics} games={phase.data.games} username={username} initial={labTarget} onTab={onLabTab} />}
     </>
   );
 }

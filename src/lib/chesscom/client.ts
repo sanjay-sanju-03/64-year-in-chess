@@ -67,8 +67,10 @@ async function getJson(path: string, { attempts = 4, store = true, signal, deadl
         signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
       });
       if (res.ok) return await res.json();
-    } catch {
+    } catch (e) {
       if (signal?.aborted) throw new ApiError("aborted", "Request cancelled.");
+      // A complete body that isn't JSON won't parse on a second try either.
+      if (e instanceof SyntaxError) throw new ApiError("unavailable", "Chess.com sent a response we couldn't read.");
       // Network failure, timeout, or a body that was cut off mid-download.
       if (i === attempts - 1) throw new ApiError("unavailable", "Chess.com could not be reached.");
       await sleep(Math.min(delay, Math.max(0, deadline - Date.now())), signal);

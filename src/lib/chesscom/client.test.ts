@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
-import { collectYear } from "./client";
+import { ApiError, collectYear, fetchProfile } from "./client";
 import { openingFromUrl } from "./normalize";
 import { GET as profileGET } from "@/app/api/profile/[username]/route";
 import { archiveList, jsonResponse, rawGame } from "@/test/fixtures";
@@ -50,5 +50,24 @@ describe("M6: profile route reports archive outages instead of 'no games'", () =
   it("lists years when archives load", async () => {
     mockFetch((u) => (u.endsWith("/player/me") ? jsonResponse({ username: "me" }) : archiveList("me", ["2025/03", "2026/01"])));
     expect((await (await profileReq("me")).json()).years).toEqual([2026, 2025]);
+  });
+});
+describe("L11: unreadable JSON is not retried", () => {
+  it("fails a 200 response with a non-JSON body after one request", async () => {
+    const calls = mockFetch(() => new Response("<html>maintenance</html>", { status: 200 }));
+    const err = await fetchProfile("me").catch((e) => e);
+    expect(err).toBeInstanceOf(ApiError);
+    expect(err.code).toBe("unavailable");
+    expect(calls).toHaveLength(1);
+  });
+  it("still retries a body cut off by the network", async () => {
+    let n = 0;
+    const calls = mockFetch(() => {
+      if (n++ > 0) return jsonResponse({ username: "me" });
+      const body = new ReadableStream({ start(c) { c.enqueue(new TextEncoder().encode('{"user')); c.error(new TypeError("terminated")); } });
+      return new Response(body, { status: 200 });
+    });
+    expect((await fetchProfile("me")).username).toBe("me");
+    expect(calls).toHaveLength(2);
   });
 });

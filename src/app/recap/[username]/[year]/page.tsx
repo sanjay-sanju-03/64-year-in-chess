@@ -1,12 +1,10 @@
 import { Suspense } from "react";
 import { LoaderScene } from "@/components/floating-pieces";
-import { Recap } from "@/components/recap";
-
+import { RecapYear } from "@/components/recap-year";
 async function Inner({ params }: { params: PageProps<"/recap/[username]/[year]">["params"] }) {
   const { username, year } = await params;
-  return <Recap username={decodeURIComponent(username)} year={Number(year)} />;
+  return <RecapYear username={decodeURIComponent(username)} year={year} />;
 }
-
 export default function Page(props: PageProps<"/recap/[username]/[year]">) {
   return (
     <Suspense fallback={<LoaderScene caption="Finding your board" />}>

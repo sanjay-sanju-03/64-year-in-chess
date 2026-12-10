@@ -2,6 +2,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { Analytics } from "@/lib/analytics";
 import { drawPiece } from "@/lib/pieces";
+import { scoreText } from "@/lib/analytics";
 import { ArrowIcon } from "./ui";
 
 type Format = "story" | "portrait" | "square";
@@ -115,7 +116,7 @@ export function renderCard(canvas: HTMLCanvasElement, kind: Kind, format: Format
     y += big.size * 0.12;
     label("games played", CREAM);
     y += 46 * u;
-    statRow([["Record", `${s.wins}W ${s.draws}D ${s.losses}L`], ["Score", `${s.scorePct.toFixed(1)}%`]]);
+    statRow([["Record", `${s.wins}W ${s.draws}D ${s.losses}L`], ["Score", scoreText(s)]]);
     const extras: [string, string][] = [];
     if (r) extras.push([`Peak ${r.timeClass}`, String(r.peak.rating)]);
     if (a.timeClasses[0]) extras.push(["Format", a.timeClasses[0].name]);
@@ -143,7 +144,7 @@ export function renderCard(canvas: HTMLCanvasElement, kind: Kind, format: Format
     ctx.restore();
     ctx.strokeStyle = INK; ctx.lineWidth = 5 * u; ctx.beginPath(); ctx.roundRect(M, y, CW, bh, bh / 2); ctx.stroke();
     y += bh + 30 * u;
-    if (room(200 * u)) statRow([["Score", `${s.scorePct.toFixed(1)}%`], ["Best streak", `${a.streaks.longestWin} wins`]], SUN);
+    if (room(200 * u)) statRow([["Score", scoreText(s)], ["Best streak", `${a.streaks.longestWin} wins`]], SUN);
     if (room(200 * u)) statRow([["Active days", String(a.activeDays)], ["Opponents", a.opponents.uniqueOpponents.toLocaleString()]], CORAL);
   }
 

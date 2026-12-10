@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { normalizeGame, countPlies, openingFromUrl } from "../chesscom/normalize";
-import { buildAnalytics, filterToYear, openingStats, record, streaks } from "./index";
+import { buildAnalytics, filterToYear, openingStats, record, scoreText, streaks } from "./index";
 import type { NormalizedGame } from "../types";
 
 const PGN = `[Event "Live Chess"]\n[ECO "B20"]\n\n1. e4 {[%clk 0:03:00]} 1... c5 {[%clk 0:03:00]} 2. Nf3 d6 3. d4 cxd4 4. Nxd4 Nf6 5. Nc3 a6 6. Bg5 e6 7. f4 Be7 8. Qf3 Qc7 9. O-O-O Nbd7 10. g4 b5 11. Bxf6 Nxf6 12. g5 Nd7 13. f5 Nc5 14. Qh3 Bb7 15. fxe6 fxe6 16. Rhf1 Rf8 17. Rxf8+ Bxf8 18. Nf5 exf5 19. Qxh7 1-0`;
@@ -120,5 +120,16 @@ describe("analytics", () => {
     const a = buildAnalytics([mk("win", 1), mk("loss", 2)], 2026, "UTC");
     expect(a.ratings[0].sample).toBe(2);
     expect(a.ratings[0].peak.rating).toBe(1500);
+  });
+});
+describe("L11: score with no decided games", () => {
+  it("shows a dash instead of 0% when no game has a known result", () => {
+    expect(scoreText(record([]))).toBe("—");
+    expect(scoreText({ games: 0, scorePct: 0 }, 0)).toBe("—");
+  });
+  it("formats a real score", () => {
+    expect(scoreText({ games: 4, scorePct: 62.5 })).toBe("62.5%");
+    expect(scoreText({ games: 4, scorePct: 62.5 }, 0)).toBe("63%");
+    expect(scoreText({ games: 3, scorePct: 0 })).toBe("0.0%");
   });
 });
