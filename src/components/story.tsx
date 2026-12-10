@@ -1,7 +1,7 @@
 "use client";
 import { AnimatePresence, animate, motion, useReducedMotion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { Analytics } from "@/lib/analytics";
+import { downsamplePoints, type Analytics } from "@/lib/analytics";
 import type { PieceType } from "@/lib/pieces";
 import { buildReplay } from "@/lib/replay";
 import type { LabTarget } from "./recap";
@@ -67,8 +67,7 @@ function RhythmHeat({ a }: { a: Analytics }) {
 
 function RatingLine({ r }: { r: Analytics["ratings"][number] }) {
   // Downsample for drawing, but always keep the peak so the marker sits on the line.
-  const step = Math.ceil(r.points.length / 240);
-  const pts = r.points.filter((p, i) => i % step === 0 || i === r.points.length - 1 || p === r.peak);
+  const pts = downsamplePoints(r.points, 240, [r.peak]);
   const min = r.low.rating, max = r.peak.rating, span = Math.max(max - min, 1);
   const t0 = r.first.t, tSpan = Math.max(r.last.t - t0, 1);
   const W = 1000, H = 300, P = 24;

@@ -62,6 +62,22 @@ export function pgnHeader(pgn: string | undefined, key: string): string | undefi
   return m?.[1];
 }
 
+/**
+ * Smaller PGN for the browser: drops {comments} (Chess.com stores a clock in one after every move)
+ * and the black move numbers they force ("12..."). Headers are kept (SetUp/FEN are needed for Chess960).
+ */
+export function compactPgn(pgn: string | undefined): string | undefined {
+  if (!pgn) return pgn;
+  const split = pgn.search(/\n\s*\n/);
+  const head = split === -1 ? "" : pgn.slice(0, split).trim();
+  const moves = (split === -1 ? pgn : pgn.slice(split))
+    .replace(/\{[^}]*\}/g, " ")
+    .replace(/\s\d+\.\.\.\s*/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return head ? `${head}\n\n${moves}\n` : `${moves}\n`;
+}
+
 /** Count SAN plies from movetext without a full legality check. */
 export function countPlies(pgn: string | undefined): number | undefined {
   if (!pgn) return undefined;
@@ -155,7 +171,7 @@ export function normalizeGame(
       eco,
       openingName: opening.name,
       openingFamily: opening.family,
-      pgn: g.pgn,
+      pgn: compactPgn(g.pgn),
       plyCount: plies,
       moveCount: plies === undefined ? undefined : Math.ceil(plies / 2),
       userAccuracy: isWhite ? g.accuracies?.white : g.accuracies?.black,

@@ -2,7 +2,7 @@
 import { AnimatePresence, motion } from "motion/react";
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { CartesianGrid, Line, LineChart, ReferenceDot, ResponsiveContainer, Tooltip, XAxis, YAxis } from "recharts";
-import { buildAnalytics, filterToYear, record, type Analytics } from "@/lib/analytics";
+import { buildAnalytics, downsamplePoints, filterToYear, record, type Analytics } from "@/lib/analytics";
 import type { NormalizedGame } from "@/lib/types";
 import type { LabTarget } from "./recap";
 import { Replay } from "./replay";
@@ -194,7 +194,8 @@ function Ratings({ a, openGame, games }: { a: Analytics; openGame: (id: string) 
   const [tc, setTc] = useState(a.ratings[0]?.timeClass);
   const r = a.ratings.find((x) => x.timeClass === tc) ?? a.ratings[0];
   if (!r) return <Empty>No rated games here had a recorded rating.</Empty>;
-  const data = r.points.map((p) => ({ t: p.t, d: fmtDate(p.t), rating: p.rating }));
+  // Recharts renders every point; a few hundred keep the shape and stay fast for very active players.
+  const data = downsamplePoints(r.points, 400, [r.first, r.last, r.peak, r.low]).map((p) => ({ t: p.t, d: fmtDate(p.t), rating: p.rating }));
   const peakGame = games.find((g) => g.url === r.peak.url);
   const monthly = MON.map((m, i) => {
     const pts = r.points.filter((p) => new Date(p.t * 1000).getMonth() === i);

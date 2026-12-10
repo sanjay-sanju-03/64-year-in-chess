@@ -14,11 +14,13 @@ export interface Record3 {
 }
 
 export function record(games: NormalizedGame[]): Record3 {
-  const eligible = games.filter((g) => g.result !== "unknown");
-  const wins = eligible.filter((g) => g.result === "win").length;
-  const losses = eligible.filter((g) => g.result === "loss").length;
-  const draws = eligible.filter((g) => g.result === "draw").length;
-  const n = eligible.length;
+  let wins = 0, losses = 0, draws = 0;
+  for (const g of games) {
+    if (g.result === "win") wins++;
+    else if (g.result === "loss") losses++;
+    else if (g.result === "draw") draws++;
+  }
+  const n = wins + losses + draws;
   return {
     games: n,
     wins,
@@ -30,50 +32,84 @@ export function record(games: NormalizedGame[]): Record3 {
 }
 
 // ---------- time helpers ----------
-const fmtCache = new Map<string, Intl.DateTimeFormat>();
-function parts(ts: number, tz: string) {
-  let f = fmtCache.get(tz);
-  if (!f) {
-    f = new Intl.DateTimeFormat("en-CA", {
-      timeZone: tz,
-      year: "numeric",
-      month: "2-digit",
-      day: "2-digit",
-      weekday: "short",
-    });
-    fmtCache.set(tz, f);
-  }
-  const p = Object.fromEntries(f.formatToParts(new Date(ts * 1000)).map((x) => [x.type, x.value]));
-  return { year: Number(p.year), month: Number(p.month), day: `${p.year}-${p.month}-${p.day}`, weekday: p.weekday as string };
-}
+export interface LocalParts { year: number; month: number; day: string; weekday: string }
 const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const UTC_WEEKDAYS = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const DAY_MS = 86_400_000;
+const offsetFmt = new Map<string, Intl.DateTimeFormat>();
+const dayOffsets = new Map<string, Map<number, number | null>>();
+
+/** UTC offset of `tz` at instant `ms`, in minutes (local = UTC + offset). Uses Intl, so it's exact but slow. */
+function offsetMinutes(ms: number, tz: string): number {
+  let f = offsetFmt.get(tz);
+  if (!f) {
+    f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric", second: "numeric" });
+    offsetFmt.set(tz, f);
+  }
+  const p: Record<string, number> = {};
+  for (const x of f.formatToParts(new Date(ms))) if (x.type !== "literal") p[x.type] = Number(x.value);
+  return Math.round((Date.UTC(p.year, p.month - 1, p.day, p.hour, p.minute, p.second) - Math.floor(ms / 1000) * 1000) / 60_000);
+}
+
+/**
+ * Offset at `ms`. Time zones change offset at most twice a year, so if the offset is the same
+ * at the start and end of a UTC day it holds all day: one pair of Intl calls covers every game
+ * that day. Days containing a DST change fall back to an exact per-game lookup.
+ */
+function offsetAt(ms: number, tz: string): number {
+  const day = Math.floor(ms / DAY_MS);
+  let days = dayOffsets.get(tz);
+  if (!days) dayOffsets.set(tz, (days = new Map()));
+  let off = days.get(day);
+  if (off === undefined) {
+    const a = offsetMinutes(day * DAY_MS, tz), b = offsetMinutes(day * DAY_MS + DAY_MS - 1000, tz);
+    off = a === b ? a : null;
+    days.set(day, off);
+  }
+  return off ?? offsetMinutes(ms, tz);
+}
+
+const pad = (n: number) => (n < 10 ? `0${n}` : `${n}`);
+/** Local calendar parts of a unix-seconds timestamp in `tz`. */
+export function localParts(ts: number, tz: string): LocalParts {
+  const d = new Date(ts * 1000 + offsetAt(ts * 1000, tz) * 60_000);
+  const year = d.getUTCFullYear(), month = d.getUTCMonth() + 1;
+  return { year, month, day: `${year}-${pad(month)}-${pad(d.getUTCDate())}`, weekday: UTC_WEEKDAYS[d.getUTCDay()] };
+}
+
+/** Per-game memo, so every module (and every Lab format filter) reuses the same answer. */
+const partsMemo = new WeakMap<NormalizedGame, { tz: string; p: LocalParts }>();
+function parts(g: NormalizedGame, tz: string): LocalParts {
+  const hit = partsMemo.get(g);
+  if (hit && hit.tz === tz) return hit.p;
+  const p = localParts(g.endTime, tz);
+  partsMemo.set(g, { tz, p });
+  return p;
+}
 
 export function filterToYear(games: NormalizedGame[], year: number, tz: string) {
-  return games.filter((g) => parts(g.endTime, tz).year === year).sort((a, b) => a.endTime - b.endTime);
+  return games.filter((g) => parts(g, tz).year === year).sort((a, b) => a.endTime - b.endTime);
 }
 
 // ---------- modules ----------
 export function monthlyActivity(games: NormalizedGame[], tz: string) {
-  const out = Array.from({ length: 12 }, (_, i) => ({ month: i + 1, ...record([]), games: 0 }) as Record3 & { month: number });
-  for (let m = 1; m <= 12; m++) {
-    const r = record(games.filter((g) => parts(g.endTime, tz).month === m));
-    out[m - 1] = { month: m, ...r, games: games.filter((g) => parts(g.endTime, tz).month === m).length };
-  }
-  return out;
+  const byMonth: NormalizedGame[][] = Array.from({ length: 12 }, () => []);
+  for (const g of games) byMonth[parts(g, tz).month - 1].push(g);
+  return byMonth.map((gs, i) => ({ month: i + 1, ...record(gs), games: gs.length }) as Record3 & { month: number });
 }
 
 export function dailyActivity(games: NormalizedGame[], tz: string) {
   const map = new Map<string, number>();
   for (const g of games) {
-    const d = parts(g.endTime, tz).day;
+    const d = parts(g, tz).day;
     map.set(d, (map.get(d) ?? 0) + 1);
   }
-  return [...map].map(([date, count]) => ({ date, count })).sort((a, b) => a.date.localeCompare(b.date));
+  return [...map].map(([date, count]) => ({ date, count })).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
 export function weekdayDistribution(games: NormalizedGame[], tz: string) {
   const counts = Object.fromEntries(WEEKDAYS.map((d) => [d, 0]));
-  for (const g of games) counts[parts(g.endTime, tz).weekday]++;
+  for (const g of games) counts[parts(g, tz).weekday]++;
   return WEEKDAYS.map((day) => ({ day, games: counts[day] }));
 }
 
@@ -144,9 +180,14 @@ export function openingStats(games: NormalizedGame[]) {
 }
 
 export function opponentStats(games: NormalizedGame[]) {
+  const display = new Map<string, string>();
+  for (const g of games) {
+    const k = g.opponentUsername.toLowerCase();
+    if (!display.has(k)) display.set(k, g.opponentUsername);
+  }
   const rows = groupRecords(games, (g) => g.opponentUsername.toLowerCase()).map((r) => ({
     ...r,
-    display: games.find((g) => g.opponentUsername.toLowerCase() === r.name)!.opponentUsername,
+    display: display.get(r.name)!,
     sufficient: r.games >= MIN_OPPONENT_SAMPLE,
   }));
   const rivals = rows.slice(0, 5);
@@ -187,6 +228,15 @@ export function ratingSnapshots(games: NormalizedGame[]) {
     const low = pts.reduce((a, b) => (b.rating < a.rating ? b : a));
     return { timeClass, points: pts, first, last, peak, low, sample: pts.length };
   }).sort((a, b) => b.sample - a.sample);
+}
+
+type RatingPoint = { t: number; rating: number; url: string };
+/** At most ~`max` points for drawing; always keeps the first, last, peak and low points, in time order. */
+export function downsamplePoints<P extends RatingPoint>(points: P[], max: number, keep: P[] = []): P[] {
+  if (points.length <= max) return points;
+  const step = Math.ceil(points.length / max);
+  const must = new Set<P>(keep);
+  return points.filter((p, i) => i % step === 0 || i === points.length - 1 || must.has(p));
 }
 
 export function selectHighlights(games: NormalizedGame[]) {
