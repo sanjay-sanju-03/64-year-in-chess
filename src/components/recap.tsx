@@ -83,11 +83,13 @@ function Ready({ data, onStory, onLab, onRetry }: { data: CollectedYear; onStory
       <motion.div initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ type: "spring", stiffness: 160, damping: 18 }} style={{ position: "relative" }}>
         <Chip dot>{data.coverage.gamesKept.toLocaleString()} games found</Chip>
         <h1 className="display">Your {data.year}<br />is ready.</h1>
-        <p>{data.coverage.complete ? "Pieces set. Clocks started. Your move." : `Some months didn't load (${data.coverage.failedMonths.join(", ")}). Your recap will use what arrived, or you can try again.`}</p>
+        <p>{data.coverage.complete ? "Pieces set. Clocks started. Your move."
+          : data.coverage.capped ? `What a year! This recap uses your first ${data.coverage.gamesKept.toLocaleString()} games.`
+          : `Some months didn't load (${data.coverage.failedMonths.join(", ")}). Your recap will use what arrived, or you can try again.`}</p>
         <div className="ready-actions">
           <button className="btn btn-lime" onClick={onStory} autoFocus>Play my story <ArrowIcon /></button>
           <button className="btn btn-cream" onClick={onLab}>Skip to the analytics</button>
-          {!data.coverage.complete && onRetry && <button className="btn btn-ghost" style={{ color: "var(--cream)", borderColor: "var(--cream)" }} onClick={onRetry}>Try loading again</button>}
+          {!data.coverage.complete && !data.coverage.capped && onRetry && <button className="btn btn-ghost" style={{ color: "var(--cream)", borderColor: "var(--cream)" }} onClick={onRetry}>Try loading again</button>}
         </div>
       </motion.div>
     </main>
@@ -144,7 +146,8 @@ export function Recap({ username, year }: { username: string; year: number }) {
     const none = phase.code === "no_archives" || phase.code === "invalid";
     return (
       <StatusScreen icon={none ? "0" : "!"} tone={none ? "calm" : "alert"} kicker={none ? "Nothing to show" : "Collection stopped"}
-        title={none ? `No public games in ${year}.` : phase.code === "rate_limited" ? "Chess.com asked us to slow down." : "We couldn't finish."}
+        title={none ? `No public games in ${year}.` : phase.code === "rate_limited" ? "Chess.com asked us to slow down."
+          : phase.code === "too_many_requests" ? "Easy there, speed-runner." : "We couldn't finish."}
         body={phase.code === "invalid" ? "That year isn't available. Pick one of the years listed on the profile page." : phase.message}>
         {!none && <button className="btn" onClick={() => { setPhase({ k: "collecting", stage: "profile", months: [] }); setAttempt((a) => a + 1); }}>Try again</button>}
         <Link className="btn btn-cream" href={`/recap/${encodeURIComponent(username)}`}>Pick another year</Link>

@@ -1,12 +1,14 @@
 import type { NextRequest } from "next/server";
 import { ApiError, fetchArchiveUrls, fetchProfile, yearsFromArchives } from "@/lib/chesscom/client";
 import { usernameSchema } from "@/lib/chesscom/schemas";
+import { isAllowedFetchSite } from "@/lib/server/guard";
 
 /** GET profile + years with archives. Pass ?archives=0 to skip the archive lookup. */
 export async function GET(req: NextRequest, ctx: RouteContext<"/api/profile/[username]">) {
   const { username } = await ctx.params;
   const parsed = usernameSchema.safeParse(username);
   if (!parsed.success) return Response.json({ code: "invalid", message: parsed.error.issues[0].message }, { status: 400 });
+  if (!isAllowedFetchSite(req.headers)) return Response.json({ code: "forbidden", message: "This API only serves the 64 app." }, { status: 403 });
   const withArchives = req.nextUrl.searchParams.get("archives") !== "0";
   try {
     const profile = await fetchProfile(parsed.data);

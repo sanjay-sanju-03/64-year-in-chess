@@ -8,7 +8,12 @@ export const usernameSchema = z
   .max(25, "Usernames have at most 25 characters.")
   .regex(/^[A-Za-z0-9_-]+$/, "Use letters, numbers, underscores or hyphens only.");
 
-export const yearSchema = z.coerce.number().int().min(2007).max(2100);
+/** Exactly four digits ("2024"); no whitespace, signs, decimals or hex. */
+export const yearSchema = z
+  .string()
+  .regex(/^\d{4}$/, "Use a four-digit year.")
+  .transform(Number)
+  .pipe(z.number().int().min(2007).max(2100));
 
 export const profileSchema = z.object({
   username: z.string(),

@@ -50,6 +50,8 @@ export interface Coverage {
   gamesKept: number;
   duplicatesRemoved: number;
   skipped: { reason: string; count: number }[];
+  /** Collection stopped at the per-year game cap; later months were not fetched. */
+  capped?: boolean;
   complete: boolean;
 }
 

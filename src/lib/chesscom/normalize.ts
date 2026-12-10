@@ -1,5 +1,6 @@
 import type { EndingKind, NormalizedGame, Result } from "../types";
 import { rawGameSchema } from "./schemas";
+import { safeGameUrl } from "./urls";
 
 /**
  * Chess.com result codes (documented in PubAPI): the code describes the
@@ -137,7 +138,7 @@ export function normalizeGame(
     ok: true,
     game: {
       id: key,
-      url: g.url ?? `https://www.chess.com/game/live/${key}`,
+      url: safeGameUrl(g.url, key),
       endTime: g.end_time,
       userColor: isWhite ? "white" : "black",
       opponentUsername: theirs?.username ?? "unknown",
