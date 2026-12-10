@@ -10,7 +10,15 @@ export async function GET(req: NextRequest, ctx: RouteContext<"/api/profile/[use
   const withArchives = req.nextUrl.searchParams.get("archives") !== "0";
   try {
     const profile = await fetchProfile(parsed.data);
-    const years = withArchives ? yearsFromArchives(await fetchArchiveUrls(parsed.data).catch(() => [])) : [];
+    // A missing archive list means "no games yet". Outages and rate limits must surface as errors,
+    // otherwise the player is told they have no games.
+    const archives = withArchives
+      ? await fetchArchiveUrls(parsed.data).catch((e) => {
+          if (e instanceof ApiError && (e.code === "not_found" || e.code === "gone")) return [];
+          throw e;
+        })
+      : [];
+    const years = yearsFromArchives(archives);
     return Response.json({ profile, years });
   } catch (e) {
     if (e instanceof ApiError) {

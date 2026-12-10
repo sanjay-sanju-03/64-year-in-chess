@@ -120,7 +120,12 @@ export async function* collectYear(username: string, year: number): AsyncGenerat
         let kept = 0;
         for (const raw of data.games) {
           received++;
-          const out = normalizeGame(raw, username, month);
+          let out: ReturnType<typeof normalizeGame>;
+          try {
+            out = normalizeGame(raw, username, month);
+          } catch {
+            out = { ok: false, reason: "Unreadable game record" }; // one odd game must not fail the month
+          }
           if (!out.ok) {
             skipped.set(out.reason, (skipped.get(out.reason) ?? 0) + 1);
             continue;

@@ -4,6 +4,7 @@ import { motion } from "motion/react";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { buildAnalytics } from "@/lib/analytics";
 import type { CollectEvent, CollectedYear } from "@/lib/types";
+import { readCollectStream, StreamError } from "@/lib/ndjson";
 import { Story } from "./story";
 import { Lab, type LabTab } from "./lab";
 import { ArrowIcon, Brand, Chip, StatusScreen } from "./ui";
@@ -114,30 +115,20 @@ export function Recap({ username, year }: { username: string; year: number }) {
         const j = await res.json().catch(() => ({}));
         return setPhase({ k: "error", code: j.code ?? "unavailable", message: j.message ?? "The request failed." });
       }
-      const reader = res.body.getReader();
-      const dec = new TextDecoder();
-      let buf = "";
-      for (;;) {
-        const { value, done } = await reader.read();
-        if (done) break;
-        buf += dec.decode(value, { stream: true });
-        const lines = buf.split("\n");
-        buf = lines.pop() ?? "";
-        for (const line of lines) {
-          if (!line.trim()) continue;
-          const ev = JSON.parse(line) as CollectEvent;
-          setPhase((p) => {
-            if (ev.type === "error") return { k: "error", code: ev.code, message: ev.message };
-            if (ev.type === "done") return { k: "ready", data: ev.data };
-            if (p.k !== "collecting") return p;
-            if (ev.type === "stage") return { ...p, stage: ev.stage as "profile" | "archives" | "games" };
-            if (ev.type === "month") return { ...p, stage: "games", total: ev.total, months: [...p.months, { month: ev.month, games: ev.games }] };
-            return { ...p, months: [...p.months, { month: ev.month, games: 0, failed: true }] };
-          });
-        }
-      }
+      await readCollectStream(res.body, (ev: CollectEvent) => {
+        setPhase((p) => {
+          if (ev.type === "error") return { k: "error", code: ev.code, message: ev.message };
+          if (ev.type === "done") return { k: "ready", data: ev.data };
+          if (p.k !== "collecting") return p;
+          if (ev.type === "stage") return { ...p, stage: ev.stage as "profile" | "archives" | "games" };
+          if (ev.type === "month") return { ...p, stage: "games", total: ev.total, months: [...p.months, { month: ev.month, games: ev.games }] };
+          return { ...p, months: [...p.months, { month: ev.month, games: 0, failed: true }] };
+        });
+      });
     } catch (e) {
-      if ((e as Error).name !== "AbortError") setPhase({ k: "error", code: "network", message: "The connection dropped while we were collecting your games." });
+      if (ctl.signal.aborted || (e as Error).name === "AbortError") return;
+      if (e instanceof StreamError) setPhase({ k: "error", code: e.code, message: e.message });
+      else setPhase({ k: "error", code: "network", message: "The connection dropped while we were collecting your games." });
     }
   }, [username, year]);
 

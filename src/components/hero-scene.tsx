@@ -2,8 +2,10 @@
 import { Canvas, useFrame, useThree, type ThreeEvent } from "@react-three/fiber";
 import { ContactShadows, Float } from "@react-three/drei";
 import { useReducedMotion } from "motion/react";
+import { catchError } from "next/error";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import type { Group } from "three";
+import { webglAvailable } from "@/lib/webgl";
 import { HeroFallback } from "./hero-fallback";
 
 const C = { cream: "#fff3e2", ink: "#141216", lime: "#d4f54c", coral: "#ff6a55", sun: "#ffc93e", cobalt: "#2456ff", pink: "#ff93cd" };
@@ -114,7 +116,24 @@ function Rig({ still, onPlay }: { still: boolean; onPlay: () => void }) {
   </group>;
 }
 
+/** Static fallback that also tells the intro loader the hero is ready. */
+function ReadyFallback() {
+  useEffect(() => { window.dispatchEvent(new Event("hero-ready")); }, []);
+  return <HeroFallback />;
+}
+
+/** If WebGL fails while the scene mounts (e.g. context creation), show the static art instead of crashing the page. */
+const SceneBoundary = catchError(function SceneError() {
+  return <ReadyFallback />;
+});
+
 export default function HeroScene({ onPlay }: { onPlay: () => void }) {
+  const [gl] = useState(webglAvailable);
+  if (!gl) return <ReadyFallback />;
+  return <SceneBoundary><Scene onPlay={onPlay} /></SceneBoundary>;
+}
+
+function Scene({ onPlay }: { onPlay: () => void }) {
   const still = useReducedMotion() ?? false;
   const wrap = useRef<HTMLDivElement>(null);
   const [visible, setVisible] = useState(true);

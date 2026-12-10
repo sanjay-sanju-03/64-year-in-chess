@@ -83,7 +83,9 @@ export function openingFromUrl(url?: string): { name?: string; family?: string }
   if (!url) return {};
   const slug = url.split("/openings/")[1] ?? url.split("/").pop() ?? "";
   if (!slug) return {};
-  const parts = decodeURIComponent(slug).split("-");
+  let decoded = slug;
+  try { decoded = decodeURIComponent(slug); } catch { /* malformed %-escape: keep the raw slug */ }
+  const parts = decoded.split("-");
   const end = parts.findIndex((p) => /^\d+\.(\.\.)?/.test(p));
   const nameParts = end === -1 ? parts : parts.slice(0, end);
   if (nameParts.length === 0) return {};
